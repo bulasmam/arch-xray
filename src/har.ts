@@ -61,12 +61,18 @@ function identifierPart(segment: string): string {
   return first.toLowerCase() + rest.map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join("")
 }
 
-function dynamicSegmentKind(segment: string): "integer" | "uuid" | "objectId" | "opaque" | undefined {
+function dynamicSegmentKind(segment: string, credentialContext = false): "integer" | "uuid" | "objectId" | "opaque" | undefined {
   if (/^\d+$/.test(segment)) return "integer"
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(segment)) return "uuid"
   if (/^[0-9a-f]{24}$/i.test(segment)) return "objectId"
   if (segment.length >= 24 && /^[A-Za-z0-9_-]+$/.test(segment) && /[A-Za-z]/.test(segment) && /\d/.test(segment)) return "opaque"
+  if (segment.length >= 20 && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(segment)) return "opaque"
+  if (credentialContext && segment.length >= 8 && /^[A-Za-z0-9_.-]+$/.test(segment)) return "opaque"
   return undefined
+}
+
+function isCredentialContext(segment: string): boolean {
+  return /(?:token|secret|reset|verify|confirm|activate|auth|session|invite|password|magic|credential|api[-_]?key)/i.test(segment)
 }
 
 function uniqueParamName(base: string, used: Set<string>): string {
@@ -88,7 +94,8 @@ export function normalizePathTemplate(pathname: string): { pathTemplate: string;
   const used = new Set<string>()
   const params: Array<{ name: string; type: "string" | "integer"; in: "path" }> = []
   const rendered = segments.map((segment, index) => {
-    const kind = dynamicSegmentKind(segment)
+    const credentialContext = index > 0 && isCredentialContext(segments[index - 1])
+    const kind = dynamicSegmentKind(segment, credentialContext)
     if (!kind) return segment
 
     let base = "param"
@@ -98,15 +105,13 @@ export function normalizePathTemplate(pathname: string): { pathTemplate: string;
         break
       }
     }
-    if (kind === "uuid") base = "uuid"
-    else if (kind === "opaque") base = `${base}Token`
-    else if (kind === "objectId") base = `${base}Id`
-
     const name = uniqueParamName(base, used)
     params.push({ name, type: kind === "integer" ? "integer" : "string", in: "path" })
     return `{${name}}`
   })
-  return { pathTemplate: `/${rendered.join("/")}`, params }
+  let pathTemplate = `/${rendered.join("/")}`
+  if (pathname.length > 1 && pathname.endsWith("/") && !pathTemplate.endsWith("/")) pathTemplate += "/"
+  return { pathTemplate, params }
 }
 
 function pascalCase(value: string): string {
@@ -190,6 +195,9 @@ export function analyzeHarEntries(entries: HarEntry[], sourceName = "trace.har")
     }
 
     const endpoint = aggregate.endpoint
+    for (let index = 0; index < endpoint.pathParams.length; index++) {
+      if (endpoint.pathParams[index]?.type !== pathInfo.params[index]?.type) endpoint.pathParams[index].type = "string"
+    }
     endpoint.count++
     if (entry.startedDateTime) {
       if (!endpoint.firstSeen || entry.startedDateTime < endpoint.firstSeen) endpoint.firstSeen = entry.startedDateTime
