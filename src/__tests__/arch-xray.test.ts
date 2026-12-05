@@ -79,6 +79,14 @@ describe("HAR analysis", () => {
     expect(JSON.stringify(har)).not.toContain("secret-value")
   })
 
+  it("does not treat canceled status-zero requests as HTTP responses", () => {
+    const har = analyzeHarEntries([
+      entry({ response: { status: 0, content: { mimeType: "application/json", text: "{}" } } }),
+    ] as never)
+    expect(har.endpoints[0].statuses).toEqual([])
+    expect(har.endpoints[0].responses).toEqual([])
+  })
+
   it("rejects malformed HAR input clearly", () => {
     expect(() => parseHar("{}")).toThrow("log.entries")
   })
