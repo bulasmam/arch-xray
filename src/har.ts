@@ -67,7 +67,7 @@ function dynamicSegmentKind(segment: string, credentialContext = false): "intege
   if (/^[0-9a-f]{24}$/i.test(segment)) return "objectId"
   if (segment.length >= 24 && /^[A-Za-z0-9_-]+$/.test(segment) && /[A-Za-z]/.test(segment) && /\d/.test(segment)) return "opaque"
   if (segment.length >= 20 && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(segment)) return "opaque"
-  if (credentialContext && segment.length >= 8 && /^[A-Za-z0-9_.-]+$/.test(segment)) return "opaque"
+  if (credentialContext && segment.length >= 8 && /^[A-Za-z0-9_.-]+$/.test(segment) && (/[A-Z0-9]/.test(segment) || segment.length >= 20)) return "opaque"
   return undefined
 }
 
@@ -100,7 +100,7 @@ export function normalizePathTemplate(pathname: string): { pathTemplate: string;
 
     let base = "param"
     for (let cursor = index - 1; cursor >= 0; cursor--) {
-      if (!dynamicSegmentKind(segments[cursor])) {
+      if (!dynamicSegmentKind(segments[cursor]) && /^[a-z][a-z0-9_-]{0,31}$/.test(segments[cursor])) {
         base = identifierPart(singularize(segments[cursor]))
         break
       }
