@@ -1,9 +1,18 @@
+import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import type { CodebaseAnalysis, EndpointAnalysis, GeneratedArtifacts, HarAnalysis, JsonSchema } from "./types.js"
 
 function hostSlug(host: string): string {
   return host.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "service"
+}
+
+function hostDigest(host: string): string {
+  return createHash("sha256").update(host).digest("hex").slice(0, 8)
+}
+
+function artifactStem(host: string): string {
+  return `${hostSlug(host)}-${hostDigest(host)}`
 }
 
 function hostClassName(host: string): string {
@@ -235,9 +244,8 @@ function sdkPathExpression(pathTemplate: string): string {
   return parts.join(" + ")
 }
 
-function renderSdkForHost(host: string, endpoints: EndpointAnalysis[]): string {
+function renderSdkForHost(host: string, endpoints: EndpointAnalysis[], className = hostClassName(host)): string {
   const operations = uniqueOperationIds(endpoints)
-  const className = hostClassName(host)
   const lines = [
     `import { ApiClient, encodePathValue, type QueryParams } from "./client.js"`,
     "",
@@ -352,7 +360,7 @@ export function writeGeneratedArtifacts(har: HarAnalysis, codebase: CodebaseAnal
   const openApiIndex: Array<{ host: string; file: string; endpoints: number }> = []
   for (const host of har.hosts) {
     const endpoints = har.endpoints.filter((endpoint) => endpoint.host === host)
-    const file = `${hostSlug(host)}.json`
+    const file = `${artifactStem(host)}.json`
     writeArtifact(path.join("openapi", file), `${JSON.stringify(buildOpenApiDocument(host, endpoints, name), null, 2)}\n`)
     openApiIndex.push({ host, file, endpoints: endpoints.length })
   }
@@ -360,10 +368,17 @@ export function writeGeneratedArtifacts(har: HarAnalysis, codebase: CodebaseAnal
 
   writeArtifact(path.join("sdk", "client.ts"), renderSdkCore())
   const sdkIndex: string[] = [`export * from "./client.js"`]
+  const classNameCounts = new Map<string, number>()
+  for (const host of har.hosts) {
+    const baseClassName = hostClassName(host)
+    classNameCounts.set(baseClassName, (classNameCounts.get(baseClassName) ?? 0) + 1)
+  }
   for (const host of har.hosts) {
     const endpoints = har.endpoints.filter((endpoint) => endpoint.host === host)
-    const slug = hostSlug(host)
-    writeArtifact(path.join("sdk", `${slug}.ts`), renderSdkForHost(host, endpoints))
+    const slug = artifactStem(host)
+    const baseClassName = hostClassName(host)
+    const className = (classNameCounts.get(baseClassName) ?? 0) > 1 ? `${baseClassName}${hostDigest(host)}` : baseClassName
+    writeArtifact(path.join("sdk", `${slug}.ts`), renderSdkForHost(host, endpoints, className))
     sdkIndex.push(`export * from "./${slug}.js"`)
   }
   writeArtifact(path.join("sdk", "index.ts"), `${sdkIndex.join("\n")}\n`)
