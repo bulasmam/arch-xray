@@ -216,7 +216,8 @@ export class ApiClient {
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     })
     const contentType = response.headers?.get("content-type") ?? ""
-    const payload = contentType.includes("json") ? await response.json() : await response.text()
+    const bodyless = method === "HEAD" || response.status === 204 || response.status === 304
+    const payload = bodyless ? undefined : (contentType.includes("json") ? await response.json() : await response.text())
     if (response.status >= 400) {
       throw new Error(method + " " + path + " failed with HTTP " + response.status + ": " + JSON.stringify(payload))
     }
