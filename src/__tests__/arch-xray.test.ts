@@ -38,6 +38,23 @@ describe("HAR analysis", () => {
     ])
   })
 
+  it("preserves trailing slashes as distinct routes", () => {
+    expect(normalizePathTemplate("/items/").pathTemplate).toBe("/items/")
+    expect(normalizePathTemplate("/items").pathTemplate).toBe("/items")
+  })
+
+  it("uses one template for numeric IDs and UUIDs in the same position", () => {
+    expect(normalizePathTemplate("/users/123").pathTemplate).toBe("/users/{userId}")
+    expect(normalizePathTemplate("/users/123e4567-e89b-42d3-a456-426614174000").pathTemplate).toBe("/users/{userId}")
+  })
+
+  it("redacts reset-link credentials even when the token format is unrecognized", () => {
+    const token = "resettokenabcdef"
+    const normalized = normalizePathTemplate(`/reset/${token}`)
+    expect(normalized.pathTemplate).toBe("/reset/{resetId}")
+    expect(normalized.pathTemplate).not.toContain(token)
+  })
+
   it("aggregates repeated endpoint traffic and infers response schemas", () => {
     const har = analyzeHarEntries([
       entry({ response: { status: 200, content: { mimeType: "application/json", text: JSON.stringify({ users: [{ id: 1, active: true }] }) } } }),
