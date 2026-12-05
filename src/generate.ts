@@ -71,13 +71,16 @@ function buildOpenApiDocument(host: string, endpoints: EndpointAnalysis[], name:
 
     const responses: Record<string, unknown> = {}
     for (const response of endpoint.responses) {
-      const content: Record<string, unknown> = {}
-      if (response.contentType !== "unknown" && response.schema) {
-        content[response.contentType] = { schema: schemaOrEmpty(response.schema) }
+      const responseKey = String(response.status)
+      let operationResponse = responses[responseKey] as Record<string, unknown> | undefined
+      if (!operationResponse) {
+        operationResponse = { description: `Observed ${response.status} response` }
+        responses[responseKey] = operationResponse
       }
-      responses[String(response.status)] = {
-        description: `Observed ${response.status} response`,
-        ...(Object.keys(content).length > 0 ? { content } : {}),
+      if (response.contentType !== "unknown") {
+        const content = (operationResponse.content as Record<string, unknown> | undefined) ?? {}
+        content[response.contentType] = { schema: schemaOrEmpty(response.schema) }
+        operationResponse.content = content
       }
     }
     if (Object.keys(responses).length === 0) {

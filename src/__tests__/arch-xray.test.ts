@@ -201,6 +201,20 @@ describe("artifact generation", () => {
     expect(fs.lstatSync(path.join(out, "AGENTS.md")).isSymbolicLink()).toBe(false)
   })
 
+  it("preserves multiple response media types for the same status", () => {
+    const out = tempDir("arch-xray-media-")
+    const har = analyzeHarEntries([
+      entry({ response: { status: 200, content: { mimeType: "application/json", text: JSON.stringify({ ok: true }) } } }),
+      entry({ response: { status: 200, content: { mimeType: "text/html", text: "<html></html>" } } }),
+    ] as never)
+    writeGeneratedArtifacts(har, undefined, out, "test project")
+    const specFile = fs.readdirSync(path.join(out, "openapi")).find((file) => file.startsWith("api-example-com-") && file.endsWith(".json"))!
+    const openApi = JSON.parse(fs.readFileSync(path.join(out, "openapi", specFile), "utf8"))
+    const content = openApi.paths["/users"].get.responses["200"].content
+    expect(Object.keys(content)).toEqual(["application/json", "text/html"])
+    expect(content["application/json"].schema.properties.ok.type).toBe("boolean")
+  })
+
   it("escapes attacker-controlled markdown and control text in agent guidance", () => {
     const out = tempDir("arch-xray-guidance-")
     const har = analyzeHarEntries([
