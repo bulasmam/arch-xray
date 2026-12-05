@@ -48,8 +48,14 @@ describe("HAR analysis", () => {
     expect(normalizePathTemplate("/users/123e4567-e89b-42d3-a456-426614174000").pathTemplate).toBe("/users/{userId}")
   })
 
+  it("keeps common static auth routes and asset variants distinct", () => {
+    expect(normalizePathTemplate("/auth/register").pathTemplate).toBe("/auth/register")
+    expect(normalizePathTemplate("/auth/callback").pathTemplate).toBe("/auth/callback")
+    expect(normalizePathTemplate("/assets/app.bundle.css").pathTemplate).toBe("/assets/app.bundle.css")
+  })
+
   it("redacts reset-link credentials even when the token format is unrecognized", () => {
-    const token = "resettokenabcdef"
+    const token = "resetTOKEN123abcdef"
     const normalized = normalizePathTemplate(`/reset/${token}`)
     expect(normalized.pathTemplate).toBe("/reset/{resetId}")
     expect(normalized.pathTemplate).not.toContain(token)
@@ -213,6 +219,34 @@ describe("artifact generation", () => {
     const content = openApi.paths["/users"].get.responses["200"].content
     expect(Object.keys(content)).toEqual(["application/json", "text/html"])
     expect(content["application/json"].schema.properties.ok.type).toBe("boolean")
+  })
+
+  it("preserves trailing slashes in generated SDK paths", () => {
+    const out = tempDir("arch-xray-slash-")
+    const har = analyzeHarEntries([
+      entry({ request: { method: "GET", url: "https://api.example.com/items/", headers: [] } }),
+    ] as never)
+    writeGeneratedArtifacts(har, undefined, out, "test project")
+    const sdkFile = fs.readdirSync(path.join(out, "sdk")).find((file) => file.startsWith("api-example-com-") && file.endsWith(".ts"))!
+    expect(fs.readFileSync(path.join(out, "sdk", sdkFile), "utf8")).toContain('"/items/"')
+  })
+
+  it("does not advertise response bodies for bodyless responses", () => {
+    const out = tempDir("arch-xray-bodyless-")
+    const har = analyzeHarEntries([
+      entry({ request: { method: "HEAD", url: "https://api.example.com/users", headers: [] }, response: { status: 200, content: { mimeType: "application/json", text: "" } } }),
+    ] as never)
+    writeGeneratedArtifacts(har, undefined, out, "test project")
+    const specFile = fs.readdirSync(path.join(out, "openapi")).find((file) => file.startsWith("api-example-com-") && file.endsWith(".json"))!
+    const openApi = JSON.parse(fs.readFileSync(path.join(out, "openapi", specFile), "utf8"))
+    expect(openApi.paths["/users"].head.responses["200"].content).toBeUndefined()
+  })
+
+  it("keeps regenerated artifacts owner-private by default", () => {
+    const out = tempDir("arch-xray-mode-")
+    const har = analyzeHarEntries([entry({})] as never)
+    writeGeneratedArtifacts(har, undefined, out, "test project")
+    expect(fs.statSync(path.join(out, "AGENTS.md")).mode & 0o777).toBe(0o600)
   })
 
   it("escapes attacker-controlled markdown and control text in agent guidance", () => {
