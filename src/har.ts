@@ -124,6 +124,10 @@ export function operationIdFor(method: string, pathTemplate: string): string {
   return `${method.toLowerCase()}${pathPart || "Root"}`
 }
 
+function isValidHttpStatus(status: number): boolean {
+  return Number.isInteger(status) && status >= 100 && status <= 599
+}
+
 function authSignals(headers: HarHeader[] | undefined): string[] {
   const names = new Set((headers ?? []).map((header) => header.name?.toLowerCase() ?? ""))
   const signals: string[] = []
@@ -205,7 +209,7 @@ export function analyzeHarEntries(entries: HarEntry[], sourceName = "trace.har")
     }
 
     const status = entry.response?.status
-    if (typeof status === "number" && !endpoint.statuses.includes(status)) endpoint.statuses.push(status)
+    if (typeof status === "number" && isValidHttpStatus(status) && !endpoint.statuses.includes(status)) endpoint.statuses.push(status)
 
     for (const keyName of new Set([...url.searchParams.keys()])) {
       if (!endpoint.queryKeys.includes(keyName)) endpoint.queryKeys.push(keyName)
@@ -221,7 +225,7 @@ export function analyzeHarEntries(entries: HarEntry[], sourceName = "trace.har")
     const requestSchema = schemaFromJsonText(entry.request?.postData?.text, requestMime)
     endpoint.requestSchema = mergeSchema(endpoint.requestSchema, requestSchema)
 
-    if (typeof status === "number") {
+    if (typeof status === "number" && isValidHttpStatus(status)) {
       const responseMime = normalizeContentType(entry.response?.content?.mimeType ?? headerValue(entry.response?.headers, "content-type"))
       const content = entry.response?.content
       const responseSchema = content?.encoding === "base64" ? undefined : schemaFromJsonText(content?.text, responseMime)
