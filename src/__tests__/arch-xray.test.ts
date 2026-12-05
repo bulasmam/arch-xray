@@ -178,6 +178,21 @@ describe("artifact generation", () => {
     expect(har.endpoints).toHaveLength(0)
   })
 
+  it("replaces symlinked artifacts instead of writing to their targets", () => {
+    const root = tempDir("arch-xray-symlink-root-")
+    const out = path.join(root, "out")
+    const victim = path.join(root, "victim.txt")
+    fs.writeFileSync(victim, "important")
+    const har = analyzeHarEntries([entry({})] as never)
+    writeGeneratedArtifacts(har, undefined, out, "test project")
+    fs.unlinkSync(path.join(out, "AGENTS.md"))
+    fs.symlinkSync(victim, path.join(out, "AGENTS.md"))
+
+    writeGeneratedArtifacts(har, undefined, out, "test project")
+    expect(fs.readFileSync(victim, "utf8")).toBe("important")
+    expect(fs.lstatSync(path.join(out, "AGENTS.md")).isSymbolicLink()).toBe(false)
+  })
+
   it("renders Mermaid topology with per-host endpoint nodes", () => {
     const har = analyzeHarEntries([entry({})] as never)
     const rendered = renderTopologyMermaid(har)
