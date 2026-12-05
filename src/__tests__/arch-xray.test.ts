@@ -50,6 +50,9 @@ describe("HAR analysis", () => {
 
   it("keeps common static auth routes and asset variants distinct", () => {
     expect(normalizePathTemplate("/auth/register").pathTemplate).toBe("/auth/register")
+    expect(normalizePathTemplate("/oauth/authorize").pathTemplate).toBe("/oauth/authorize")
+    expect(normalizePathTemplate("/oauth/userinfo").pathTemplate).toBe("/oauth/userinfo")
+    expect(normalizePathTemplate("/reset/secret-token.png").pathTemplate).toBe("/reset/{resetId}")
     expect(normalizePathTemplate("/auth/callback").pathTemplate).toBe("/auth/callback")
     expect(normalizePathTemplate("/assets/app.bundle.css").pathTemplate).toBe("/assets/app.bundle.css")
   })
@@ -64,6 +67,9 @@ describe("HAR analysis", () => {
   it("redacts lowercase reset tokens while preserving named auth routes", () => {
     expect(normalizePathTemplate("/reset/resettokenabcdef").pathTemplate).toBe("/reset/{resetId}")
     expect(normalizePathTemplate("/auth/register").pathTemplate).toBe("/auth/register")
+    expect(normalizePathTemplate("/oauth/authorize").pathTemplate).toBe("/oauth/authorize")
+    expect(normalizePathTemplate("/oauth/userinfo").pathTemplate).toBe("/oauth/userinfo")
+    expect(normalizePathTemplate("/reset/secret-token.png").pathTemplate).toBe("/reset/{resetId}")
   })
 
   it("aggregates repeated endpoint traffic and infers response schemas", () => {
