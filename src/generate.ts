@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import type { CodebaseAnalysis, EndpointAnalysis, GeneratedArtifacts, HarAnalysis, JsonSchema } from "./types.js"
@@ -346,11 +346,33 @@ export function writeGeneratedArtifacts(har: HarAnalysis, codebase: CodebaseAnal
   assertSafeOutputDir(absoluteOut)
   fs.mkdirSync(path.join(absoluteOut, "openapi"), { recursive: true })
   fs.mkdirSync(path.join(absoluteOut, "sdk"), { recursive: true })
+  const outputRootReal = fs.realpathSync(absoluteOut)
 
   const writeArtifact = (relativePath: string, content: string): void => {
+    if (path.isAbsolute(relativePath) || relativePath.split(/[\\/]/).includes("..")) {
+      throw new Error(`Invalid artifact path: ${relativePath}`)
+    }
     const fullPath = path.join(absoluteOut, relativePath)
     fs.mkdirSync(path.dirname(fullPath), { recursive: true })
-    fs.writeFileSync(fullPath, content)
+    const parentReal = fs.realpathSync(path.dirname(fullPath))
+    if (parentReal !== outputRootReal && !parentReal.startsWith(outputRootReal + path.sep)) {
+      throw new Error(`Refusing to write through a symlinked artifact directory: ${path.dirname(fullPath)}`)
+    }
+
+    // Write beside the target and rename over it. Replacing the directory entry
+    // avoids following a malicious symlink or truncating a hard-linked victim.
+    const temporaryPath = `${fullPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
+    try {
+      fs.writeFileSync(temporaryPath, content, { flag: "wx" })
+      fs.renameSync(temporaryPath, fullPath)
+    } catch (error) {
+      try {
+        if (fs.existsSync(temporaryPath)) fs.unlinkSync(temporaryPath)
+      } catch {
+        // Preserve the original write/rename failure.
+      }
+      throw error
+    }
     files.push(fullPath)
   }
 
