@@ -1,0 +1,47 @@
+{
+  "name": "@posewalker/arch-xray",
+  "version": "0.1.0",
+  "description": "Generate clean-room system topology diagrams, OpenAPI specs, TypeScript SDKs, and AGENTS.md files from HAR traces and local codebases. Zero runtime dependencies.",
+  "type": "module",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bulasmam/arch-xray.git"
+  },
+  "homepage": "https://devpose.net",
+  "bin": {
+    "arch-xray": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "architecture",
+    "har",
+    "openapi",
+    "typescript-sdk",
+    "mermaid",
+    "ai-agents",
+    "reverse-engineering",
+    "devpose"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "demo": "node dist/cli.js demo",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
