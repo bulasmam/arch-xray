@@ -383,8 +383,13 @@ export function writeGeneratedArtifacts(har: HarAnalysis, codebase: CodebaseAnal
         const existing = fs.lstatSync(fullPath)
         if (existing.isFile()) mode = existing.mode & 0o777
       }
-      fs.writeFileSync(temporaryPath, content, { flag: "wx", mode })
-      fs.chmodSync(temporaryPath, mode)
+      const fd = fs.openSync(temporaryPath, "wx", mode)
+      try {
+        fs.fchmodSync(fd, mode)
+        fs.writeFileSync(fd, content)
+      } finally {
+        fs.closeSync(fd)
+      }
       fs.renameSync(temporaryPath, fullPath)
     } catch (error) {
       try {
