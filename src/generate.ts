@@ -77,7 +77,8 @@ function buildOpenApiDocument(host: string, endpoints: EndpointAnalysis[], name:
         operationResponse = { description: `Observed ${response.status} response` }
         responses[responseKey] = operationResponse
       }
-      if (response.contentType !== "unknown") {
+      const bodyless = endpoint.method === "HEAD" || response.status === 204 || response.status === 304
+      if (!bodyless && response.contentType !== "unknown") {
         const content = (operationResponse.content as Record<string, unknown> | undefined) ?? {}
         content[response.contentType] = { schema: schemaOrEmpty(response.schema) }
         operationResponse.content = content
@@ -233,6 +234,7 @@ export class ApiClient {
 function sdkPathExpression(pathTemplate: string): string {
   const parts: string[] = []
   let staticPart = ""
+  const trailingSlash = pathTemplate.length > 1 && pathTemplate.endsWith("/")
   for (const segment of pathTemplate.split("/").filter(Boolean)) {
     const match = /^\{(.+)\}$/.exec(segment)
     if (match) {
@@ -244,6 +246,7 @@ function sdkPathExpression(pathTemplate: string): string {
       staticPart += "/" + segment
     }
   }
+  if (trailingSlash) staticPart += "/"
   if (staticPart || parts.length === 0) parts.push(JSON.stringify(staticPart || "/"))
   return parts.join(" + ")
 }
@@ -375,7 +378,13 @@ export function writeGeneratedArtifacts(har: HarAnalysis, codebase: CodebaseAnal
     // avoids following a malicious symlink or truncating a hard-linked victim.
     const temporaryPath = `${fullPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
     try {
-      fs.writeFileSync(temporaryPath, content, { flag: "wx" })
+      let mode = 0o600
+      if (fs.existsSync(fullPath)) {
+        const existing = fs.lstatSync(fullPath)
+        if (existing.isFile()) mode = existing.mode & 0o777
+      }
+      fs.writeFileSync(temporaryPath, content, { flag: "wx", mode })
+      fs.chmodSync(temporaryPath, mode)
       fs.renameSync(temporaryPath, fullPath)
     } catch (error) {
       try {
