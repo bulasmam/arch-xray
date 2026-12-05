@@ -1,0 +1,169 @@
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { describe, expect, it } from "vitest"
+import { correlateCodebase, scanCodebase } from "../codebase.js"
+import { renderTopologyMermaid, writeGeneratedArtifacts } from "../generate.js"
+import { analyzeHarEntries, normalizePathTemplate, parseHar } from "../har.js"
+import { inferJsonSchema, mergeJsonSchemas } from "../schema.js"
+
+function tempDir(prefix: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+}
+
+function entry(overrides: Record<string, unknown>): Record<string, unknown> {
+  return {
+    startedDateTime: "2026-01-01T00:00:00.000Z",
+    request: {
+      method: "GET",
+      url: "https://api.example.com/users",
+      headers: [],
+    },
+    response: {
+      status: 200,
+      headers: [{ name: "content-type", value: "application/json" }],
+      content: { mimeType: "application/json", text: "{}" },
+    },
+    ...overrides,
+  }
+}
+
+describe("HAR analysis", () => {
+  it("normalizes numeric path segments into stable named parameters", () => {
+    const normalized = normalizePathTemplate("/users/123/posts/456")
+    expect(normalized.pathTemplate).toBe("/users/{userId}/posts/{postId}")
+    expect(normalized.params).toEqual([
+      { name: "userId", type: "integer", in: "path" },
+      { name: "postId", type: "integer", in: "path" },
+    ])
+  })
+
+  it("aggregates repeated endpoint traffic and infers response schemas", () => {
+    const har = analyzeHarEntries([
+      entry({ response: { status: 200, content: { mimeType: "application/json", text: JSON.stringify({ users: [{ id: 1, active: true }] }) } } }),
+      entry({ response: { status: 200, content: { mimeType: "application/json", text: JSON.stringify({ users: [{ id: 2 }] }) } } }),
+    ] as never)
+
+    expect(har.endpoints).toHaveLength(1)
+    const endpoint = har.endpoints[0]
+    expect(endpoint.count).toBe(2)
+    expect(endpoint.operationId).toBe("getUsers")
+    const userItems = endpoint.responses[0].schema?.properties?.users?.items
+    expect(userItems?.properties?.id?.type).toBe("integer")
+    expect(userItems?.required).toEqual(["id"])
+  })
+
+  it("tracks sensitive query keys without retaining values", () => {
+    const har = analyzeHarEntries([
+      entry({ request: { method: "GET", url: "https://api.example.com/login?access_token=secret-value&mode=fast", headers: [] } }),
+    ] as never)
+    expect(har.endpoints[0].queryKeys).toEqual(["access_token", "mode"])
+    expect(har.endpoints[0].sensitiveQueryKeys).toEqual(["access_token"])
+    expect(JSON.stringify(har)).not.toContain("secret-value")
+  })
+
+  it("rejects malformed HAR input clearly", () => {
+    expect(() => parseHar("{}")).toThrow("log.entries")
+  })
+})
+
+describe("JSON schema inference", () => {
+  it("merges scalar type conflicts and intersects required keys", () => {
+    const left = inferJsonSchema({ id: 1, name: "Ada" })
+    const right = inferJsonSchema({ id: "2", name: "Grace" })
+    const merged = mergeJsonSchemas(left, right)
+    expect(merged.properties?.id?.type).toEqual(["integer", "string"])
+    expect(merged.required).toEqual(["id", "name"])
+  })
+
+  it("does not retain scalar examples", () => {
+    const schema = inferJsonSchema({ token: "super-secret-value", createdAt: "2026-01-01T00:00:00Z" })
+    expect(schema.properties?.createdAt?.format).toBe("date-time")
+    expect(JSON.stringify(schema)).not.toContain("super-secret-value")
+  })
+})
+
+describe("codebase scanning and correlation", () => {
+  it("extracts URLs and relative fetch calls without query values", () => {
+    const root = tempDir("arch-xray-code-")
+    fs.writeFileSync(path.join(root, "app.ts"), `
+fetch("/users/42")
+const url = "https://api.example.com/users/42?access_token=hidden"
+axios.post("/users/42/events", {})
+process.env.API_KEY
+`)
+    const code = scanCodebase(root)
+    expect(code.languages.TypeScript).toBe(1)
+    expect(code.envUsageFiles).toBe(1)
+    expect(code.absoluteUrls[0]).toMatchObject({ host: "api.example.com", pathTemplate: "/users/{userId}" })
+    expect(JSON.stringify(code)).not.toContain("hidden")
+
+    const har = analyzeHarEntries([
+      entry({ request: { method: "GET", url: "https://api.example.com/users/42", headers: [] } }),
+    ] as never)
+    correlateCodebase(har.endpoints, code)
+    expect(har.endpoints[0].observedInCode).toBe(true)
+    expect(har.endpoints[0].codeReferences[0]).toMatch(/^app\.ts:/)
+  })
+})
+
+describe("artifact generation", () => {
+  it("writes topology, OpenAPI, SDK, and AGENTS artifacts without raw secrets", () => {
+    const out = tempDir("arch-xray-out-")
+    const har = analyzeHarEntries([
+      entry({
+        request: {
+          method: "POST",
+          url: "https://api.example.com/users/42/events?access_token=query-secret",
+          headers: [{ name: "authorization", value: "Bearer header-secret" }],
+          postData: { mimeType: "application/json", text: JSON.stringify({ type: "login", password: "payload-secret" }) },
+        },
+        response: {
+          status: 201,
+          content: { mimeType: "application/json", text: JSON.stringify({ accepted: true }) },
+        },
+      }),
+    ] as never)
+
+    const result = writeGeneratedArtifacts(har, undefined, out, "test project")
+    expect(result.endpointCount).toBe(1)
+    expect(fs.existsSync(path.join(out, "topology.mmd"))).toBe(true)
+    expect(fs.existsSync(path.join(out, "openapi", "api-example-com.json"))).toBe(true)
+    expect(fs.existsSync(path.join(out, "sdk", "api-example-com.ts"))).toBe(true)
+    expect(fs.existsSync(path.join(out, "AGENTS.md"))).toBe(true)
+
+    const allOutput = result.files.map((file) => fs.readFileSync(file, "utf8")).join("\n")
+    expect(allOutput).not.toContain("query-secret")
+    expect(allOutput).not.toContain("header-secret")
+    expect(allOutput).not.toContain("payload-secret")
+
+    const openApi = JSON.parse(fs.readFileSync(path.join(out, "openapi", "api-example-com.json"), "utf8"))
+    expect(openApi.openapi).toBe("3.1.0")
+    expect(openApi.paths["/users/{userId}/events"].post.parameters).toContainEqual(expect.objectContaining({ name: "access_token", in: "query" }))
+    const sdk = fs.readFileSync(path.join(out, "sdk", "api-example-com.ts"), "utf8")
+    expect(sdk).toContain('"/users/" + encodePathValue(args.userId) + "/events"')
+  })
+
+  it("refuses to overwrite a non-empty directory it did not generate", () => {
+    const out = tempDir("arch-xray-unsafe-")
+    fs.writeFileSync(path.join(out, "IMPORTANT.txt"), "do not overwrite")
+    const har = analyzeHarEntries([entry({})] as never)
+    expect(() => writeGeneratedArtifacts(har, undefined, out, "test project")).toThrow("Refusing to write")
+  })
+
+  it("skips invalid HTTP methods instead of emitting unsafe generated code", () => {
+    const har = analyzeHarEntries([
+      entry({ request: { method: 'GET");evil("', url: "https://api.example.com/users", headers: [] } }),
+    ] as never)
+    expect(har.skippedEntries).toBe(1)
+    expect(har.endpoints).toHaveLength(0)
+  })
+
+  it("renders Mermaid topology with per-host endpoint nodes", () => {
+    const har = analyzeHarEntries([entry({})] as never)
+    const rendered = renderTopologyMermaid(har)
+    expect(rendered).toContain("flowchart LR")
+    expect(rendered).toContain('svc_api_example_com["api.example.com"]')
+    expect(rendered).toContain("GET /users")
+  })
+})
