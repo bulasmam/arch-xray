@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 import fs from "node:fs"
 import path from "node:path"
-import { correlateCodebase, scanCodebase } from "./codebase.js"
+import { analysisFromCodebase, correlateCodebase, scanCodebase } from "./codebase.js"
 import { writeGeneratedArtifacts } from "./generate.js"
 import { parseHar } from "./har.js"
+
+const VERSION = "0.2.0"
 
 const HELP = `arch-xray — clean-room architecture extraction
 
 Usage:
-  arch-xray scan --har <trace.har> [--code <dir>] [--out <dir>] [--name <project>]
+  arch-xray scan [--har <trace.har>] [--code <dir>] [--out <dir>] [--name <project>]
   arch-xray demo [--out <dir>]
   arch-xray version
 
 Options:
   --har <path>   Browser HAR capture with log.entries
-  --code <dir>   Optional local codebase to correlate with observed endpoints
+  --code <dir>   Local codebase to correlate, or scan standalone for static API routes
   --out <dir>    Output directory (default: arch-xray-out)
   --name <name>  Project/API display name (default: inferred from output directory)
   --help         Show this help
@@ -58,7 +60,7 @@ function sampleHar(): string {
   return JSON.stringify({
     log: {
       version: "1.2",
-      creator: { name: "arch-xray demo", version: "0.1.0" },
+      creator: { name: "arch-xray demo", version: VERSION },
       entries: [
         {
           startedDateTime: "2026-01-01T00:00:00.000Z",
@@ -105,12 +107,18 @@ function sampleHar(): string {
   }, null, 2)
 }
 
-export function runScan(options: { harPath: string; codePath?: string; outDir: string; name: string }): { files: string[]; endpointCount: number; hostCount: number } {
-  const harText = fs.readFileSync(options.harPath, "utf8")
-  const har = parseHar(harText, path.basename(options.harPath))
+export function runScan(options: { harPath?: string; codePath?: string; outDir: string; name: string }): { files: string[]; endpointCount: number; hostCount: number } {
   const codebase = options.codePath ? scanCodebase(options.codePath) : undefined
-  correlateCodebase(har.endpoints, codebase)
-  return writeGeneratedArtifacts(har, codebase, options.outDir, options.name)
+  let analysis
+  if (options.harPath) {
+    const harText = fs.readFileSync(options.harPath, "utf8")
+    analysis = parseHar(harText, path.basename(options.harPath))
+    correlateCodebase(analysis.endpoints, codebase)
+  } else {
+    if (!codebase) throw new Error("scan requires --har <trace.har>, --code <dir>, or both")
+    analysis = analysisFromCodebase(codebase)
+  }
+  return writeGeneratedArtifacts(analysis, codebase, options.outDir, options.name)
 }
 
 function runDemo(outDir: string): void {
@@ -131,7 +139,7 @@ export function main(argv = process.argv.slice(2)): number {
     return 0
   }
   if (args.command === "version" || args.command === "--version" || args.command === "-v") {
-    console.log("arch-xray 0.1.0")
+    console.log(`arch-xray ${VERSION}`)
     return 0
   }
   if (args.command === "demo") {
@@ -145,14 +153,15 @@ export function main(argv = process.argv.slice(2)): number {
   }
 
   const harPath = args.values.get("har")
-  if (!harPath) {
-    console.error("scan requires --har <trace.har>")
+  const codePath = args.values.get("code")
+  if (!harPath && !codePath) {
+    console.error("scan requires --har <trace.har>, --code <dir>, or both")
     return 1
   }
   const outDir = args.values.get("out") ?? "arch-xray-out"
   const result = runScan({
     harPath,
-    codePath: args.values.get("code"),
+    codePath,
     outDir,
     name: args.values.get("name") ?? projectName(outDir),
   })

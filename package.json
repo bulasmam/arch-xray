@@ -1,6 +1,6 @@
 {
   "name": "@posewalker/arch-xray",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Generate clean-room system topology diagrams, OpenAPI specs, TypeScript SDKs, and AGENTS.md files from HAR traces and local codebases. Zero runtime dependencies.",
   "type": "module",
   "license": "MIT",

@@ -2,7 +2,7 @@
 
 **Clean-room architecture extraction for AI coding agents.**
 
-`arch-xray` turns a browser **HAR capture** plus an optional local codebase into:
+`arch-xray` turns a browser **HAR capture**, a local codebase, or both into:
 
 - a **Mermaid system topology** diagram,
 - **OpenAPI 3.1** documents per observed host,
@@ -37,6 +37,17 @@ npx -y @posewalker/arch-xray demo
 ```
 
 ## Usage
+
+Standalone static repository scan:
+
+```bash
+arch-xray scan \
+  --code /path/to/local/repo \
+  --out architecture \
+  --name "My Product"
+```
+
+HAR + code correlation scan:
 
 ```bash
 arch-xray scan \
@@ -86,6 +97,18 @@ cat /tmp/arch-xray-demo/generated/AGENTS.md
 - Infers JSON request/response schemas without retaining scalar examples.
 - Skips base64-encoded HAR response bodies rather than guessing.
 
+### Static codebase extraction
+
+When `--code` is supplied without `--har`, `arch-xray` extracts server-side API routes directly from source and generates the same topology/OpenAPI/SDK/AGENTS artifacts. The regex-based static analyzer currently recognizes common route forms in:
+
+- Express and Fastify (`app.get(...)`, `router.post(...)`)
+- NestJS decorators (`@Controller`, `@Get`, `@Post`, ...)
+- Next.js App Router handlers (`app/**/route.ts` with exported HTTP methods)
+- FastAPI and Flask decorators
+- Gin-style Go routers (`r.GET(...)`, `router.POST(...)`)
+
+Framework path syntax such as Express `:id`, Flask `<int:id>`, Gorilla/FastAPI `{id}`, and Next.js `[id]` is normalized into OpenAPI path parameters.
+
 ### Codebase correlation
 
 When `--code` is supplied, `arch-xray` scans source files for:
@@ -118,6 +141,7 @@ This is an observation-driven extractor, not a source of truth:
 - Optional fields may be missing if never observed.
 - Type inference can merge incompatible payloads conservatively.
 - Path parameter inference is heuristic and may treat stable numeric slugs as IDs.
+- Static route extraction is regex-based; dynamic router registration, runtime middleware prefixes, and unconventional custom frameworks can be missed.
 - Opaque path-secret redaction is conservative but still heuristic; review generated artifacts before sharing if route segment names themselves are sensitive.
 - GraphQL/RPC endpoints often need manual operation naming after generation.
 

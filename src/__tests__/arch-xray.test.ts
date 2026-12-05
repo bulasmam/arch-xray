@@ -2,13 +2,19 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { correlateCodebase, scanCodebase } from "../codebase.js"
+import { analysisFromCodebase, correlateCodebase, normalizeFrameworkPath, scanCodebase } from "../codebase.js"
 import { renderTopologyMermaid, writeGeneratedArtifacts } from "../generate.js"
 import { analyzeHarEntries, normalizePathTemplate, parseHar } from "../har.js"
 import { inferJsonSchema, mergeJsonSchemas } from "../schema.js"
 
 function tempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+}
+
+function writeRepoFile(root: string, relativePath: string, content: string): void {
+  const fullPath = path.join(root, relativePath)
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true })
+  fs.writeFileSync(fullPath, content)
 }
 
 function entry(overrides: Record<string, unknown>): Record<string, unknown> {
@@ -159,6 +165,98 @@ process.env.API_KEY
     correlateCodebase(har.endpoints, code)
     expect(har.endpoints[0].observedInCode).toBe(true)
     expect(har.endpoints[0].codeReferences[0]).toMatch(/^app\.ts:/)
+  })
+
+  it("normalizes framework-specific path parameter syntax", () => {
+    expect(normalizeFrameworkPath("/users/:userId")).toMatchObject({ pathTemplate: "/users/{userId}" })
+    expect(normalizeFrameworkPath("/posts/<int:post_id>")).toMatchObject({
+      pathTemplate: "/posts/{postId}",
+      params: [{ name: "postId", type: "integer", in: "path" }],
+    })
+    expect(normalizeFrameworkPath("/teams/{teamId:[0-9]+}").params[0]).toMatchObject({ name: "teamId", type: "integer" })
+    expect(normalizeFrameworkPath("/users/[userId]").pathTemplate).toBe("/users/{userId}")
+  })
+
+  it("extracts Express, FastAPI, Flask, Go, and Next.js static routes", () => {
+    const root = tempDir("arch-xray-static-")
+    writeRepoFile(root, "server.ts", `
+import express from "express"
+const app = express()
+const router = express.Router()
+app.get("/users/:userId", handler)
+router.post("/users/:userId/events", handler)
+`)
+    writeRepoFile(root, "fastify-server.ts", `
+import Fastify from "fastify"
+const fastify = Fastify()
+fastify.get("/ready", handler)
+`)
+    writeRepoFile(root, "api.py", `
+from fastapi import FastAPI
+app = FastAPI()
+@app.get("/users/{user_id}")
+def read_user(): pass
+@app.route("/posts/<int:post_id>", methods=["GET", "POST"])
+def post_detail(): pass
+`)
+    writeRepoFile(root, "server.go", `
+package main
+func register(r Router) {
+  r.GET("/health", handler)
+  r.POST("/users/:userId/events", handler)
+}
+`)
+    writeRepoFile(root, "app/users/[userId]/route.ts", `
+export async function GET() {}
+export const POST = async () => {}
+`)
+
+    const code = scanCodebase(root)
+    const routes = code.staticRoutes.map((route) => `${route.method} ${route.pathTemplate}`)
+    expect(routes).toContain("GET /users/{userId}")
+    expect(routes).toContain("POST /users/{userId}/events")
+    expect(routes).toContain("GET /posts/{postId}")
+    expect(routes).toContain("POST /posts/{postId}")
+    expect(routes).toContain("GET /health")
+    expect(routes).toContain("GET /ready")
+    expect(code.staticRoutes.find((route) => route.pathTemplate === "/ready")?.framework).toBe("Fastify")
+    expect(code.staticRoutes.find((route) => route.pathTemplate === "/posts/{postId}")?.params[0]).toMatchObject({ type: "integer" })
+    expect(code.staticRoutes.filter((route) => route.framework === "Next.js route handler")).toHaveLength(2)
+  })
+
+  it("does not confuse frontend axios calls with server routes", () => {
+    const root = tempDir("arch-xray-client-only-")
+    writeRepoFile(root, "client.ts", `
+import axios from "axios"
+api.get("/users/42")
+`)
+    const code = scanCodebase(root)
+    expect(code.staticRoutes).toHaveLength(0)
+    expect(code.relativeCalls).toHaveLength(1)
+  })
+
+  it("generates standalone artifacts from static codebase routes", () => {
+    const root = tempDir("arch-xray-standalone-")
+    const out = tempDir("arch-xray-standalone-out-")
+    writeRepoFile(root, "server.ts", `
+import express from "express"
+const app = express()
+app.get("/users/:userId", handler)
+app.post("/users/:userId/events", handler)
+`)
+    const code = scanCodebase(root)
+    const analysis = analysisFromCodebase(code)
+    expect(analysis.analysisKind).toBe("code")
+    expect(analysis.endpoints).toHaveLength(2)
+
+    const result = writeGeneratedArtifacts(analysis, code, out, "standalone test")
+    expect(result.endpointCount).toBe(2)
+    const specFile = fs.readdirSync(path.join(out, "openapi")).find((file) => file.startsWith("local-service-") && file.endsWith(".json"))!
+    const openApi = JSON.parse(fs.readFileSync(path.join(out, "openapi", specFile), "utf8"))
+    expect(openApi.paths["/users/{userId}"].get).toBeDefined()
+    expect(openApi.paths["/users/{userId}/events"].post).toBeDefined()
+    expect(fs.readFileSync(path.join(out, "AGENTS.md"), "utf8")).toContain("Static route detections: 2")
+    expect(fs.readFileSync(path.join(out, "topology.mmd"), "utf8")).toContain("Static source scan")
   })
 })
 

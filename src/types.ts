@@ -44,6 +44,16 @@ export interface HarAnalysis {
   skippedEntries: number
   hosts: string[]
   endpoints: EndpointAnalysis[]
+  analysisKind?: "har" | "code"
+}
+
+export interface StaticRouteAnalysis {
+  method: string
+  pathTemplate: string
+  params: EndpointAnalysis["pathParams"]
+  file: string
+  line: number
+  framework: string
 }
 
 export interface CodebaseAnalysis {
@@ -55,6 +65,7 @@ export interface CodebaseAnalysis {
   envUsageFiles: number
   absoluteUrls: Array<{ host: string; pathTemplate: string; file: string; line: number }>
   relativeCalls: Array<{ method: string; path: string; file: string; line: number }>
+  staticRoutes: StaticRouteAnalysis[]
 }
 
 export interface GenerateOptions {
