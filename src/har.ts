@@ -67,9 +67,11 @@ function dynamicSegmentKind(segment: string, credentialContext = false): "intege
   if (/^[0-9a-f]{24}$/i.test(segment)) return "objectId"
   if (segment.length >= 24 && /^[A-Za-z0-9_-]+$/.test(segment) && /[A-Za-z]/.test(segment) && /\d/.test(segment)) return "opaque"
   if (segment.length >= 20 && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(segment)) return "opaque"
-  if (credentialContext && segment.length >= 8 && /^[A-Za-z0-9_.-]+$/.test(segment) && (/[A-Z0-9]/.test(segment) || segment.length >= 20)) return "opaque"
+  if (credentialContext && segment.length >= 8 && /^[A-Za-z0-9_.-]+$/.test(segment) && !STATIC_CREDENTIAL_ROUTES.has(segment.toLowerCase()) && !/\.(?:js|css|map|png|jpe?g|gif|svg|webp|ico|woff2?)$/i.test(segment)) return "opaque"
   return undefined
 }
+
+const STATIC_CREDENTIAL_ROUTES = new Set(["login", "logout", "register", "signup", "signin", "callback", "verify", "confirm", "reset", "password", "activate", "invite", "auth", "oauth", "sso"])
 
 function isCredentialContext(segment: string): boolean {
   return /(?:token|secret|reset|verify|confirm|activate|auth|session|invite|password|magic|credential|api[-_]?key)/i.test(segment)

@@ -55,10 +55,15 @@ describe("HAR analysis", () => {
   })
 
   it("redacts reset-link credentials even when the token format is unrecognized", () => {
-    const token = "resetTOKEN123abcdef"
+    const token = "resettokenabcdef"
     const normalized = normalizePathTemplate(`/reset/${token}`)
     expect(normalized.pathTemplate).toBe("/reset/{resetId}")
     expect(normalized.pathTemplate).not.toContain(token)
+  })
+
+  it("redacts lowercase reset tokens while preserving named auth routes", () => {
+    expect(normalizePathTemplate("/reset/resettokenabcdef").pathTemplate).toBe("/reset/{resetId}")
+    expect(normalizePathTemplate("/auth/register").pathTemplate).toBe("/auth/register")
   })
 
   it("aggregates repeated endpoint traffic and infers response schemas", () => {
