@@ -145,8 +145,8 @@ describe("artifact generation", () => {
     const result = writeGeneratedArtifacts(har, undefined, out, "test project")
     expect(result.endpointCount).toBe(1)
     expect(fs.existsSync(path.join(out, "topology.mmd"))).toBe(true)
-    expect(fs.existsSync(path.join(out, "openapi", "api-example-com.json"))).toBe(true)
-    expect(fs.existsSync(path.join(out, "sdk", "api-example-com.ts"))).toBe(true)
+    expect(fs.readdirSync(path.join(out, "openapi")).some((file) => file.startsWith("api-example-com-") && file.endsWith(".json"))).toBe(true)
+    expect(fs.readdirSync(path.join(out, "sdk")).some((file) => file.startsWith("api-example-com-") && file.endsWith(".ts"))).toBe(true)
     expect(fs.existsSync(path.join(out, "AGENTS.md"))).toBe(true)
 
     const allOutput = result.files.map((file) => fs.readFileSync(file, "utf8")).join("\n")
@@ -154,10 +154,12 @@ describe("artifact generation", () => {
     expect(allOutput).not.toContain("header-secret")
     expect(allOutput).not.toContain("payload-secret")
 
-    const openApi = JSON.parse(fs.readFileSync(path.join(out, "openapi", "api-example-com.json"), "utf8"))
+    const specFile = fs.readdirSync(path.join(out, "openapi")).find((file) => file.startsWith("api-example-com-") && file.endsWith(".json"))!
+    const openApi = JSON.parse(fs.readFileSync(path.join(out, "openapi", specFile), "utf8"))
     expect(openApi.openapi).toBe("3.1.0")
     expect(openApi.paths["/users/{userId}/events"].post.parameters).toContainEqual(expect.objectContaining({ name: "access_token", in: "query" }))
-    const sdk = fs.readFileSync(path.join(out, "sdk", "api-example-com.ts"), "utf8")
+    const sdkFile = fs.readdirSync(path.join(out, "sdk")).find((file) => file.startsWith("api-example-com-") && file.endsWith(".ts"))!
+    const sdk = fs.readFileSync(path.join(out, "sdk", sdkFile), "utf8")
     expect(sdk).toContain('"/users/" + encodePathValue(args.userId) + "/events"')
   })
 
