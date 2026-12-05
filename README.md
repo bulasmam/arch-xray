@@ -118,6 +118,7 @@ This is an observation-driven extractor, not a source of truth:
 - Optional fields may be missing if never observed.
 - Type inference can merge incompatible payloads conservatively.
 - Path parameter inference is heuristic and may treat stable numeric slugs as IDs.
+- Opaque path-secret redaction is conservative but still heuristic; review generated artifacts before sharing if route segment names themselves are sensitive.
 - GraphQL/RPC endpoints often need manual operation naming after generation.
 
 ## Development

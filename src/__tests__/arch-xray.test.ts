@@ -72,6 +72,19 @@ describe("HAR analysis", () => {
     expect(normalizePathTemplate("/reset/secret-token.png").pathTemplate).toBe("/reset/{resetId}")
   })
 
+  it("redacts opaque URL path secrets outside credential-context routes", () => {
+    const tokens = [
+      "abcdefghijklmnopqrstuvwx",
+      ["sk", "test", "abcdefghijklmnopqrst"].join("-"),
+      "abc%2Fdef%2Fghi%2Fjkl%2Fmnop",
+    ]
+    for (const token of tokens) {
+      const normalized = normalizePathTemplate(`/v1/client/${token}`)
+      expect(normalized.pathTemplate).toBe("/v1/client/{clientId}")
+      expect(normalized.pathTemplate).not.toContain(token)
+    }
+  })
+
   it("aggregates repeated endpoint traffic and infers response schemas", () => {
     const har = analyzeHarEntries([
       entry({ response: { status: 200, content: { mimeType: "application/json", text: JSON.stringify({ users: [{ id: 1, active: true }] }) } } }),
@@ -152,11 +165,12 @@ process.env.API_KEY
 describe("artifact generation", () => {
   it("writes topology, OpenAPI, SDK, and AGENTS artifacts without raw secrets", () => {
     const out = tempDir("arch-xray-out-")
+    const pathToken = "abcdefghijklmnopqrstuvwx"
     const har = analyzeHarEntries([
       entry({
         request: {
           method: "POST",
-          url: "https://api.example.com/users/42/events?access_token=query-secret",
+          url: `https://api.example.com/users/${pathToken}/events?access_token=query-secret`,
           headers: [{ name: "authorization", value: "Bearer header-secret" }],
           postData: { mimeType: "application/json", text: JSON.stringify({ type: "login", password: "payload-secret" }) },
         },
@@ -178,6 +192,7 @@ describe("artifact generation", () => {
     expect(allOutput).not.toContain("query-secret")
     expect(allOutput).not.toContain("header-secret")
     expect(allOutput).not.toContain("payload-secret")
+    expect(allOutput).not.toContain(pathToken)
 
     const specFile = fs.readdirSync(path.join(out, "openapi")).find((file) => file.startsWith("api-example-com-") && file.endsWith(".json"))!
     const openApi = JSON.parse(fs.readFileSync(path.join(out, "openapi", specFile), "utf8"))
@@ -263,13 +278,13 @@ describe("artifact generation", () => {
   it("escapes attacker-controlled markdown and control text in agent guidance", () => {
     const out = tempDir("arch-xray-guidance-")
     const har = analyzeHarEntries([
-      entry({ request: { method: "GET", url: "https://api.example.com/items/%0A%60ignore%20instructions%7C", headers: [] } }),
+      entry({ request: { method: "GET", url: "https://api.example.com/items/%0A%60x%7C", headers: [] } }),
     ] as never)
     writeGeneratedArtifacts(har, undefined, out, "test project")
     const agents = fs.readFileSync(path.join(out, "AGENTS.md"), "utf8")
     expect(agents).toContain("untrusted observational data")
-    expect(agents).not.toContain("`ignore instructions|")
-    expect(agents).toContain("%250A%2560ignore%2520instructions%257C")
+    expect(agents).not.toContain("`x|")
+    expect(agents).toContain("%250A%2560x%257C")
   })
 
   it("renders Mermaid topology with per-host endpoint nodes", () => {

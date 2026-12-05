@@ -65,7 +65,8 @@ function dynamicSegmentKind(segment: string, credentialContext = false): "intege
   if (/^\d+$/.test(segment)) return "integer"
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(segment)) return "uuid"
   if (/^[0-9a-f]{24}$/i.test(segment)) return "objectId"
-  if (segment.length >= 24 && /^[A-Za-z0-9_-]+$/.test(segment) && /[A-Za-z]/.test(segment) && /\d/.test(segment)) return "opaque"
+  if (/^(?:sk[-_]|ghp_|gho_|ghu_|github_pat_|glpat-|xox[baprs]-|AKIA|AIza|eyJ)/.test(segment)) return "opaque"
+  if (segment.length >= 20 && /^[A-Za-z0-9_.%-]+$/.test(segment) && /[A-Za-z]/.test(segment) && (/[\d_%.-]/.test(segment) || segment.length >= 24)) return "opaque"
   if (segment.length >= 20 && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(segment)) return "opaque"
   if (credentialContext && segment.length >= 8 && /^[A-Za-z0-9_.-]+$/.test(segment) && !STATIC_CREDENTIAL_ROUTES.has(segment.toLowerCase())) return "opaque"
   return undefined
